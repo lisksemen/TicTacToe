@@ -1,0 +1,50 @@
+services:
+
+  engine:
+    build:
+      context: .
+      dockerfile: game-engine/Dockerfile
+    container_name: tictactoe-engine
+    ports:
+      - "8082:8082"
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8082/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [tictactoe]
+
+  session:
+    build:
+      context: .
+      dockerfile: game-session/Dockerfile
+    container_name: tictactoe-session
+    environment:
+      ENGINE_BASE_URL: http://engine:8082
+      SIMULATION_STEP_DELAY_MS: "500"
+    ports:
+      - "8081:8081"
+    depends_on:
+      engine:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8081/actuator/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    networks: [tictactoe]
+
+  ui:
+    build:
+      context: ./ui
+    container_name: tictactoe-ui
+    ports:
+      - "8080:80"
+    depends_on:
+      session:
+        condition: service_started
+    networks: [tictactoe]
+
+networks:
+  tictactoe:
+    driver: bridge

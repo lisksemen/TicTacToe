@@ -1,0 +1,67 @@
+spring:
+  application:
+    name: game-session
+  mvc:
+    async:
+      request-timeout: 600000  # 10 minutes for SSE long-poll
+
+server:
+  port: 8081
+  tomcat:
+    max-swallow-size: -1  # do not truncate large SSE responses
+
+engine:
+  base-url: ${ENGINE_BASE_URL:http://localhost:8082}
+
+simulation:
+  step-delay-ms: ${SIMULATION_STEP_DELAY_MS:500}
+
+resilience4j:
+  retry:
+    instances:
+      engine:
+        max-attempts: 3
+        wait-duration: 100ms
+        enable-exponential-backoff: true
+        exponential-backoff-multiplier: 2
+        retry-exceptions:
+          # Transient only. 5xx -> EngineUnavailableException, connection drops -> WebClientRequestException/IOException.
+          # 4xx maps to EngineClientException and is intentionally absent: a logical rejection never benefits from a retry.
+          - com.flamingo.session.infrastructure.engine.EngineUnavailableException
+          - org.springframework.web.reactive.function.client.WebClientRequestException
+          - java.io.IOException
+  circuitbreaker:
+    instances:
+      engine:
+        sliding-window-size: 20
+        minimum-number-of-calls: 10   # don't trip the breaker before we have a meaningful sample
+        failure-rate-threshold: 50
+        wait-duration-in-open-state: 5s
+        permitted-number-of-calls-in-half-open-state: 3
+        register-health-indicator: true
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics
+  endpoint:
+    health:
+      show-details: always
+  health:
+    circuitbreakers:
+      enabled: true
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+logging:
+  pattern:
+    console: "%d{ISO8601} %-5level [%X{requestId:-}] [%thread] %logger{36} - %msg%n"
+  level:
+    root: INFO
+    com.flamingo: DEBUG
+    io.github.resilience4j: INFO

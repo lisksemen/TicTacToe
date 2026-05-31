@@ -1,0 +1,28 @@
+spring:
+  application:
+    name: game-engine
+
+server:
+  port: 8082
+
+management:
+  endpoints:
+    web:
+      exposure:
+        include: health, info, metrics
+  endpoint:
+    health:
+      show-details: always
+
+springdoc:
+  swagger-ui:
+    path: /swagger-ui.html
+  api-docs:
+    path: /v3/api-docs
+
+logging:
+  pattern:
+    console: "%d{ISO8601} %-5level [%X{requestId:-}] [%thread] %logger{36} - %msg%n"
+  level:
+    root: INFO
+    com.flamingo: DEBUG

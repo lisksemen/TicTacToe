@@ -1,0 +1,28 @@
+[versions]
+springBoot       = "3.2.5"
+springDepMgmt    = "1.1.4"
+resilience4j    = "2.2.0"
+springdoc        = "2.3.0"
+wiremock         = "3.3.1"
+awaitility       = "4.2.0"
+assertj          = "3.25.3"
+
+[libraries]
+spring-boot-starter-web        = { module = "org.springframework.boot:spring-boot-starter-web" }
+spring-boot-starter-webflux    = { module = "org.springframework.boot:spring-boot-starter-webflux" }
+spring-boot-starter-validation = { module = "org.springframework.boot:spring-boot-starter-validation" }
+spring-boot-starter-actuator   = { module = "org.springframework.boot:spring-boot-starter-actuator" }
+spring-boot-starter-test       = { module = "org.springframework.boot:spring-boot-starter-test" }
+
+resilience4j-spring-boot3 = { module = "io.github.resilience4j:resilience4j-spring-boot3", version.ref = "resilience4j" }
+resilience4j-reactor      = { module = "io.github.resilience4j:resilience4j-reactor", version.ref = "resilience4j" }
+
+springdoc-openapi = { module = "org.springdoc:springdoc-openapi-starter-webmvc-ui", version.ref = "springdoc" }
+
+wiremock      = { module = "org.wiremock:wiremock-standalone", version.ref = "wiremock" }
+awaitility    = { module = "org.awaitility:awaitility", version.ref = "awaitility" }
+assertj-core  = { module = "org.assertj:assertj-core", version.ref = "assertj" }
+
+[plugins]
+spring-boot     = { id = "org.springframework.boot", version.ref = "springBoot" }
+spring-dep-mgmt = { id = "io.spring.dependency-management", version.ref = "springDepMgmt" }
