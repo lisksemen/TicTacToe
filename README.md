@@ -107,10 +107,13 @@ one move at a time on one thread, re-reading Engine's board after each move: sin
 so the local view can't lag Engine and there is no reconciliation logic to get wrong.
 `GET /sessions/{id}` still returns the board, replayed from the move history rather than stored.
 
-**Per-game concurrency.** Engine serializes moves with a lock striped by game id, so the same game
-can't interleave while different games run in parallel (a global lock would kill throughput). The
-board lives behind a `Game` aggregate with no setters; the only mutation is `applyMove`, which
-validates first. The concurrency test fires 50 threads at one game and asserts exactly one wins.
+**Per-game concurrency.** Engine serializes operations per game id by funnelling them through
+`ConcurrentHashMap.compute`, which holds that key's lock for the duration of the action — the same
+game can't interleave, while different games run in parallel (a global lock would kill throughput).
+Using the map's own per-key locking means there's no separate lock map to grow unbounded. The board
+lives behind a `Game` aggregate with no setters; the only mutation is `applyMove`, which validates
+before it mutates (so a rejected move leaves the stored game untouched). The concurrency test fires
+50 threads at one game and asserts exactly one wins.
 
 **Errors: RFC 7807 plus a machine-readable `code`.** Engine returns `application/problem+json` with a
 stable `code` (`cell-occupied`, `game-finished`, …). Session branches on that code, not on prose,
@@ -137,8 +140,6 @@ to Engine, so one match shows up under a single id across both services' logs.
 
 - **Persistence** — state lives in `ConcurrentHashMap`; a restart loses every game. Add Postgres +
   Flyway.
-- **Lock-map eviction** — `GameService.locks` adds a lock per game id and never evicts (flagged in its
-  Javadoc). Back it with Caffeine + TTL, or drop the lock when a game ends.
 - **No auth, single instance, permissive CORS** — no JWT, no rate limiting, one node; CORS is wide
   open for the dev UI. All dev-only.
 - **Observability** — `X-Request-Id` + MDC instead of OpenTelemetry, and Actuator metrics only. In

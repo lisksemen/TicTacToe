@@ -9,27 +9,26 @@ import org.springframework.stereotype.Service;
 
 import java.time.Clock;
 import java.util.UUID;
-import java.util.concurrent.ConcurrentHashMap;
-import java.util.concurrent.ConcurrentMap;
 
 /**
- * Orchestrates Game aggregate access with per-game striped locking.
+ * Coordinates access to {@link Game} aggregates. All concurrency is handled by funnelling every
+ * create / move / read through {@link GameRepository#compute}, which serializes operations per game
+ * id (and lets different games run in parallel). Leaning on the store's own per-key locking means
+ * there is no separate lock map — and therefore none of the unbounded-growth problem a side lock map
+ * would have had.
  *
- * <p>Why striped (not a global lock): a global lock would serialize all games and kill throughput.
- * Why intrinsic locks (not optimistic via {@code version}): in-memory store, no real distributed
- * consistency need — keep it simple. The {@code version} field on {@link Game} is kept for forward
- * compatibility if we ever migrate to Postgres + optimistic locking.
+ * <p>Why not optimistic locking via {@code version}: for a single-node in-memory store the per-key
+ * lock is simpler and sufficient. The {@code version} field on {@link Game} is kept for a future move
+ * to Postgres with optimistic concurrency.
  *
- * <p>Known leak: {@code locks} map grows without eviction. For production we'd back it with a
- * Caffeine cache with TTL or remove the lock when the game is deleted. Acceptable for an in-memory
- * assignment; called out in the README.
+ * <p>This is correct only because {@link Game#applyMove} validates before it mutates: if it throws,
+ * it threw during validation with no state changed, so {@code compute} leaves the stored game intact.
  */
 @Service
 public class GameService {
 
     private final GameRepository repository;
     private final Clock clock;
-    private final ConcurrentMap<UUID, Object> locks = new ConcurrentHashMap<>();
 
     public GameService(GameRepository repository, Clock clock) {
         this.repository = repository;
@@ -37,31 +36,39 @@ public class GameService {
     }
 
     public MoveResult createGame(UUID id) {
-        if (repository.exists(id)) {
-            throw new GameAlreadyExistsException(id);
-        }
-        Object lock = locks.computeIfAbsent(id, k -> new Object());
-        synchronized (lock) {
-            if (repository.exists(id)) {
+        MoveResult[] created = new MoveResult[1];
+        repository.compute(id, (key, existing) -> {
+            if (existing != null) {
                 throw new GameAlreadyExistsException(id);
             }
-            Game g = new Game(id, clock);
-            repository.save(g);
-            return g.snapshot();
-        }
+            Game game = new Game(id, clock);
+            created[0] = game.snapshot();
+            return game;
+        });
+        return created[0];
     }
 
     public MoveResult makeMove(UUID id, Symbol symbol, int row, int col) {
-        Object lock = locks.computeIfAbsent(id, k -> new Object());
-        synchronized (lock) {
-            Game game = repository.findById(id).orElseThrow(() -> new GameNotFoundException(id));
-            return game.applyMove(symbol, row, col);
-        }
+        MoveResult[] result = new MoveResult[1];
+        repository.compute(id, (key, game) -> {
+            if (game == null) {
+                throw new GameNotFoundException(id);
+            }
+            result[0] = game.applyMove(symbol, row, col);
+            return game;
+        });
+        return result[0];
     }
 
     public MoveResult getGame(UUID id) {
-        return repository.findById(id)
-                .map(Game::snapshot)
-                .orElseThrow(() -> new GameNotFoundException(id));
+        MoveResult[] snapshot = new MoveResult[1];
+        repository.compute(id, (key, game) -> {
+            if (game == null) {
+                throw new GameNotFoundException(id);
+            }
+            snapshot[0] = game.snapshot(); // consistent read taken under the per-key lock
+            return game;                   // unchanged
+        });
+        return snapshot[0];
     }
 }
